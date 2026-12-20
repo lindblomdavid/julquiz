@@ -55,6 +55,15 @@ function Editor({ password, onLogout }: { password: string; onLogout: () => void
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Answers stay hidden unless asked for, so a glance at the screen gives nothing away.
+  const [showAll, setShowAll] = useState(false);
+  const [shown, setShown] = useState<Set<string>>(new Set());
+  const isShown = (id: string | null) => showAll || (id !== null && shown.has(id));
+  const toggleRow = (id: string) => setShown((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const load = useCallback(async () => {
     try {
@@ -114,6 +123,9 @@ function Editor({ password, onLogout }: { password: string; onLogout: () => void
         <h1 className="display" style={{ fontSize: 72, fontWeight: 800, textTransform: "uppercase", lineHeight: 0.9 }}>Frågor</h1>
         <p className="muted" style={{ fontSize: 18, marginBottom: 6 }}>{questions.length} frågor. Ändringar gäller nästa gång du öppnar lobbyn.</p>
         <div style={{ marginLeft: "auto", display: "flex", gap: 12 }}>
+          <button className="btn btn-secondary" onClick={() => { setShowAll(!showAll); setShown(new Set()); }} aria-pressed={showAll}>
+            <Eye open={!showAll} /> {showAll ? "Dölj svaren" : "Visa svaren"}
+          </button>
           <a className="btn btn-secondary" href="/screen" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", minHeight: 52, fontSize: 22, padding: "6px 24px" }}>Till storskärmen</a>
           <button className="btn" onClick={() => { setDraft({ ...empty }); setSaved(false); setError(null); }}>Ny fråga</button>
         </div>
@@ -130,10 +142,17 @@ function Editor({ password, onLogout }: { password: string; onLogout: () => void
                   {q.kind === "song" && <span className="label" style={{ fontSize: 14, marginRight: 8, color: "var(--blue)" }}>Låt</span>}{q.prompt}
                 </span>
                 <span style={{ display: "block", marginTop: 4, fontSize: 16 }}>
-                  <span className="muted">Rätt svar: </span><span className="hand" style={{ fontSize: 20 }}>{q.answer}</span>
+                  <span className="muted">Rätt svar: </span>
+                  {isShown(q.id)
+                    ? <span className="hand" style={{ fontSize: 20 }}>{q.answer}</span>
+                    : <span className="muted" aria-label="dolt">• • • • •</span>}
                 </span>
               </button>
               <div style={{ display: "flex", gap: 6, flex: "none" }}>
+                <button className="icon-btn" aria-label={`${isShown(q.id) ? "Dölj" : "Visa"} svaret på fråga ${i + 1}`}
+                  aria-pressed={isShown(q.id)} onClick={() => toggleRow(q.id)} disabled={showAll}>
+                  <Eye open={!isShown(q.id)} />
+                </button>
                 <button className="icon-btn" aria-label={`Flytta upp fråga ${i + 1}`} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
                 <button className="icon-btn" aria-label={`Flytta ner fråga ${i + 1}`} disabled={i === questions.length - 1} onClick={() => move(i, 1)}>↓</button>
                 <button className="icon-btn" aria-label={`Ta bort fråga ${i + 1}`} onClick={() => remove(q)}>✕</button>
@@ -150,10 +169,22 @@ function Editor({ password, onLogout }: { password: string; onLogout: () => void
                 <textarea id="f-prompt" rows={3} value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
               </Field>
               <Field label="Rätt svar (facit)" id="f-answer">
-                <input id="f-answer" type="text" value={draft.answer} onChange={(e) => setDraft({ ...draft, answer: e.target.value })} />
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input id="f-answer" type={isShown(draft.id) || !draft.id ? "text" : "password"} autoComplete="off"
+                    value={draft.answer} onChange={(e) => setDraft({ ...draft, answer: e.target.value })} />
+                  {draft.id && (
+                    <button type="button" className="icon-btn" style={{ width: 48, height: 48, flex: "none" }}
+                      aria-label={isShown(draft.id) ? "Dölj svaret" : "Visa svaret"} aria-pressed={isShown(draft.id)}
+                      onClick={() => toggleRow(draft.id!)} disabled={showAll}>
+                      <Eye open={!isShown(draft.id)} />
+                    </button>
+                  )}
+                </div>
               </Field>
               <Field label="Godkänn också (valfritt)" id="f-acc" hint="Ett svar per rad. Claude godkänner dessutom stavfel och andra formuleringar.">
-                <textarea id="f-acc" rows={3} value={draft.accepted} onChange={(e) => setDraft({ ...draft, accepted: e.target.value })} />
+                <textarea id="f-acc" rows={3} value={draft.accepted} onChange={(e) => setDraft({ ...draft, accepted: e.target.value })}
+                  style={isShown(draft.id) || !draft.id ? undefined : { filter: "blur(6px)" }}
+                  onFocus={() => { if (draft.id && !isShown(draft.id)) toggleRow(draft.id); }} />
               </Field>
               <div style={{ display: "flex", gap: 28, flexWrap: "wrap" }}>
                 <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
@@ -196,5 +227,15 @@ function Field({ label, id, hint, children }: { label: string; id: string; hint?
       {children}
       {hint && <p className="muted" style={{ fontSize: 15 }}>{hint}</p>}
     </div>
+  );
+}
+
+function Eye({ open }: { open: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" style={{ verticalAlign: "-3px" }}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {!open && <path d="M3 3l18 18" />}
+    </svg>
   );
 }
