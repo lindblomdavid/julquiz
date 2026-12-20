@@ -187,12 +187,13 @@ function Answer({ me, game }: { me: Me; game: Game }) {
   }, [idx, me.playerId, me.secret]);
 
   const limit = q?.time_limit_seconds ?? 30;
+  const waiting = !game.question_started_at;
   const left = secondsLeft(game.question_started_at, limit);
 
-  // Time is up with text in the field: send it.
+  // Time is (almost) up with text in the field: send it so it arrives before the question closes.
   useEffect(() => {
-    if (q && left <= 0 && !sentRef.current && textRef.current.trim()) send(textRef.current);
-  }, [left, q, send]);
+    if (q && !waiting && left <= 0.4 && !sentRef.current && textRef.current.trim()) send(textRef.current);
+  }, [left, q, send, waiting]);
 
   if (!q) return <p style={{ marginTop: 40, fontSize: 20 }}>Hämtar frågan …</p>;
 
@@ -215,12 +216,15 @@ function Answer({ me, game }: { me: Me; game: Game }) {
           disabled={sent || busy || left <= 0} onChange={(e) => setText(e.target.value)}
         />
         {error && <p className="field-error">{error}</p>}
-        <button className="btn" type="submit" disabled={sent || busy || !text.trim() || left <= 0} style={{ marginTop: 14, width: "100%" }}>
+        <button className="btn" type="submit" disabled={waiting || sent || busy || !text.trim() || left <= 0} style={{ marginTop: 14, width: "100%" }}>
           {busy ? "Skickar …" : "Skicka svar"}
         </button>
       </form>
       <p className="muted" style={{ marginTop: 16, fontSize: 16, lineHeight: 1.4 }}>
-        {sent ? "Svaret är skickat. Väntar på de andra." : left <= 0 ? "Tiden är slut." : "Du kan bara svara en gång. Små stavfel gör inget."}
+        {sent ? "Svaret är skickat. Väntar på de andra."
+          : waiting ? "Lyssna! Tiden startar när quizledaren startar låten."
+          : left <= 0 ? "Tiden är slut."
+          : "Du kan bara svara en gång. Små stavfel gör inget."}
       </p>
     </>
   );

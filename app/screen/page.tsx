@@ -165,9 +165,14 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
     primary = { label: "Starta quizet", onClick: () => act("host_next"), disabled: players.length === 0 || busy };
   } else if (game.status === "question" && q && q.idx === game.current_index) {
     view = <QuestionView key={game.current_index} game={game} q={q} players={players} answers={answers} onTimeUp={reveal} />;
+    if (!game.question_started_at) {
+      primary = { label: "Starta tiden", onClick: () => act("host_start_timer"), disabled: busy };
+    }
   } else if (game.status === "reveal" && q) {
     const last = game.current_index + 1 >= game.question_count;
-    const pending = answers.some((a) => a.grade_source === "pending");
+    // Wait for grading, but never more than a few seconds: a lost grading must not block the quiz.
+    const pending = answers.some((a) => a.grade_source === "pending")
+      && secondsLeft(game.question_started_at, q.time_limit_seconds + 8) > 0;
     view = <Reveal host={host} q={q} answers={answers} board={board} indexOf={indexOf} onChanged={load} />;
     primary = { label: last ? "Visa slutställning" : "Nästa fråga", onClick: () => act("host_next"), disabled: pending || busy };
   } else if (game.status === "finished") {
@@ -276,8 +281,9 @@ function QuestionView({ game, q, players, answers, onTimeUp }: {
   // Close the question when time is up (with a short grace for answers in flight) or everyone has answered.
   // Retried on every tick until it succeeds, so one failed call cannot leave the screen stuck.
   const done = useRef(false);
-  const graceOver = secondsLeft(game.question_started_at, q.time_limit_seconds + 1.5) <= 0;
-  const due = graceOver || everyone;
+  const waiting = !game.question_started_at;
+  const graceOver = !waiting && secondsLeft(game.question_started_at, q.time_limit_seconds + 0.6) <= 0;
+  const due = !waiting && (graceOver || everyone);
   useEffect(() => {
     if (!due || done.current) return;
     onTimeUp().then((ok) => { if (ok) done.current = true; });
@@ -297,7 +303,9 @@ function QuestionView({ game, q, players, answers, onTimeUp }: {
         {q.prompt}
       </h1>
       <div style={{ display: "flex", alignItems: "center", gap: r(40), paddingTop: r(22), borderTop: `${r(4)} solid var(--ink)` }}>
-        <p className="caps" style={{ fontSize: r(32), fontWeight: 800, whiteSpace: "nowrap" }}>{answered.size} av {players.length} har svarat</p>
+        <p className="caps" style={{ fontSize: r(32), fontWeight: 800, whiteSpace: "nowrap" }}>
+          {waiting ? "Spela låten och tryck Starta tiden" : `${answered.size} av ${players.length} har svarat`}
+        </p>
         <ul style={{ marginLeft: "auto", display: "flex", gap: r(28), flexWrap: "wrap", justifyContent: "flex-end" }}>
           {players.map((p, n) => {
             const done = answered.has(p.id);
@@ -347,7 +355,7 @@ function Reveal({ host, q, answers, board, indexOf, onChanged }: {
   async function flip(a: RoundAnswer) {
     setFlipping(a.answer_id);
     try {
-      await rpc("host_set_grade", { p_game: host.gameId, p_secret: host.secret, p_answer: a.answer_id, p_correct: !a.is_correct });
+      await rpc("host_set_grade", { p_game: host.gameId, p_secret: host.secret, p_answer: a.answer_id, p_correct: a.grade_source === "pending" ? true : !a.is_correct });
       await onChanged();
     } finally {
       setFlipping(null);
@@ -397,9 +405,9 @@ function Reveal({ host, q, answers, board, indexOf, onChanged }: {
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: r(48) }}>
                 {a && kind ? (
                   <button
-                    onClick={() => flip(a)} disabled={kind === "pending" || flipping === a.answer_id}
+                    onClick={() => flip(a)} disabled={flipping === a.answer_id}
                     aria-label={`${row.name}s svar är ${kind === "right" ? "rätt" : kind === "pending" ? "inte rättat än" : kind === "check" ? "markerat för kontroll, räknas som fel" : "fel"}. Tryck för att ändra.`}
-                    style={{ background: "none", border: 0, padding: 0, cursor: kind === "pending" ? "default" : "pointer" }}
+                    style={{ background: "none", border: 0, padding: 0 }}
                   >
                     <Verdict kind={kind} size={30} rem tilt={place % 2 ? 5 : -6} />
                   </button>
