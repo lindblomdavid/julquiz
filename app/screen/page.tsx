@@ -136,6 +136,23 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
     }
   }, [busy, host.gameId, host.secret, load]);
 
+  // Closing a question must never be skipped because another action is running,
+  // so it has its own in-flight guard and is retried by the question view.
+  const revealing = useRef(false);
+  const reveal = useCallback(async () => {
+    if (revealing.current) return false;
+    revealing.current = true;
+    try {
+      await rpc("host_reveal", { p_game: host.gameId, p_secret: host.secret });
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      revealing.current = false;
+    }
+  }, [host.gameId, host.secret, load]);
+
   const indexOf = (playerId: string) => players.findIndex((p) => p.id === playerId);
 
   let view: React.ReactNode = null;
@@ -146,8 +163,8 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
   } else if (game.status === "lobby") {
     view = <Lobby players={players} count={game.question_count} />;
     primary = { label: "Starta quizet", onClick: () => act("host_next"), disabled: players.length === 0 || busy };
-  } else if (game.status === "question" && q) {
-    view = <QuestionView game={game} q={q} players={players} answers={answers} onTimeUp={() => act("host_reveal")} />;
+  } else if (game.status === "question" && q && q.idx === game.current_index) {
+    view = <QuestionView key={game.current_index} game={game} q={q} players={players} answers={answers} onTimeUp={reveal} />;
   } else if (game.status === "reveal" && q) {
     const last = game.current_index + 1 >= game.question_count;
     const pending = answers.some((a) => a.grade_source === "pending");
@@ -249,7 +266,7 @@ function questionSize(text: string) {
 }
 
 function QuestionView({ game, q, players, answers, onTimeUp }: {
-  game: Game; q: CurrentQuestion; players: Player[]; answers: RoundAnswer[]; onTimeUp: () => void;
+  game: Game; q: CurrentQuestion; players: Player[]; answers: RoundAnswer[]; onTimeUp: () => Promise<boolean>;
 }) {
   useTick(200);
   const left = secondsLeft(game.question_started_at, q.time_limit_seconds);
@@ -257,11 +274,14 @@ function QuestionView({ game, q, players, answers, onTimeUp }: {
   const everyone = players.length > 0 && players.every((p) => answered.has(p.id));
 
   // Close the question when time is up (with a short grace for answers in flight) or everyone has answered.
-  const fired = useRef(false);
+  // Retried on every tick until it succeeds, so one failed call cannot leave the screen stuck.
+  const done = useRef(false);
   const graceOver = secondsLeft(game.question_started_at, q.time_limit_seconds + 1.5) <= 0;
+  const due = graceOver || everyone;
   useEffect(() => {
-    if (!fired.current && (graceOver || everyone)) { fired.current = true; onTimeUp(); }
-  }, [graceOver, everyone, onTimeUp]);
+    if (!due || done.current) return;
+    onTimeUp().then((ok) => { if (ok) done.current = true; });
+  });
 
   return (
     <>
