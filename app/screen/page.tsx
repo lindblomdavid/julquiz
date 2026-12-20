@@ -181,7 +181,7 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
     // Wait for grading, but never more than a few seconds: a lost grading must not block the quiz.
     const pending = answers.some((a) => a.grade_source === "pending")
       && secondsLeft(game.question_started_at, q.time_limit_seconds + 8) > 0;
-    view = <Reveal host={host} q={q} answers={answers} board={board} indexOf={indexOf} onChanged={load} />;
+    view = <Reveal key={game.current_index} host={host} q={q} answers={answers} board={board} indexOf={indexOf} onChanged={load} />;
     primary = { label: last ? "Visa slutställning" : "Nästa fråga", onClick: () => act("host_next"), disabled: pending || busy };
   } else if (game.status === "finished") {
     view = <Final board={board} indexOf={indexOf} count={game.question_count} />;
@@ -365,11 +365,33 @@ function Reveal({ host, q, answers, board, indexOf, onChanged }: {
   const byPlayer = new Map(answers.map((a) => [a.player_id, a]));
   const correct = answers.filter((a) => a.is_correct).length;
   const [flipping, setFlipping] = useState<string | null>(null);
+  // The last press, so a mistaken one can be undone exactly (KOLLA included).
+  const [last, setLast] = useState<{ answerId: string; name: string; correct: boolean; source: string } | null>(null);
 
-  async function flip(a: RoundAnswer) {
+  // Keep the cards where they were when the answer was shown, so a press never
+  // makes a card jump away from under the host's finger. Newcomers go last.
+  const order = useRef<string[]>([]);
+  for (const row of board) if (!order.current.includes(row.player_id)) order.current.push(row.player_id);
+  const rows = order.current.map((id) => board.find((b) => b.player_id === id)).filter((x): x is LeaderRow => !!x);
+  const placeOf = (id: string) => board.findIndex((b) => b.player_id === id) + 1;
+
+  async function flip(a: RoundAnswer, name: string) {
     setFlipping(a.answer_id);
     try {
       await rpc("host_set_grade", { p_game: host.gameId, p_secret: host.secret, p_answer: a.answer_id, p_correct: a.grade_source === "pending" ? true : !a.is_correct });
+      setLast({ answerId: a.answer_id, name, correct: !!a.is_correct, source: a.grade_source === "pending" ? "check" : a.grade_source ?? "check" });
+      await onChanged();
+    } finally {
+      setFlipping(null);
+    }
+  }
+
+  async function undo() {
+    if (!last) return;
+    setFlipping(last.answerId);
+    try {
+      await rpc("host_restore_grade", { p_game: host.gameId, p_secret: host.secret, p_answer: last.answerId, p_correct: last.correct, p_source: last.source });
+      setLast(null);
       await onChanged();
     } finally {
       setFlipping(null);
@@ -389,12 +411,18 @@ function Reveal({ host, q, answers, board, indexOf, onChanged }: {
         </p>
         <p style={{ fontSize: r(26), fontWeight: 600 }}>{correct} av {board.length} hade rätt</p>
         <p className="muted" style={{ fontSize: r(22), lineHeight: 1.35, marginTop: "auto" }}>Blev något fel rättat? Tryck på stämpeln för att ändra.</p>
+        {last && (
+          <button className="btn btn-secondary" onClick={undo} disabled={flipping !== null}
+            style={{ alignSelf: "flex-start", fontSize: r(24), minHeight: r(52), padding: `${r(4)} ${r(20)}`, borderWidth: r(4) }}>
+            Ångra ändringen för {last.name}
+          </button>
+        )}
       </div>
       <ul style={{
         display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: `${r(many ? 14 : 22)} ${r(28)}`,
         alignContent: "start", paddingBottom: r(100), overflow: "hidden",
       }}>
-        {board.map((row, place) => {
+        {rows.map((row, place) => {
           const a = byPlayer.get(row.player_id);
           const n = indexOf(row.player_id);
           const kind = a ? verdictOf(a) : null;
@@ -406,7 +434,7 @@ function Reveal({ host, q, answers, board, indexOf, onChanged }: {
               transition: "transform 400ms var(--ease)",
             }}>
               <div style={{ display: "flex", alignItems: "center", gap: r(14) }}>
-                <span className="caps muted num" style={{ fontSize: r(26) }}>{place + 1}</span>
+                <span className="caps muted num" style={{ fontSize: r(26) }}>{placeOf(row.player_id)}</span>
                 <Stamp n={Math.max(0, n)} size={36} rem bg="var(--card)" />
                 <span className="caps" style={{ fontSize: r(32), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.name}</span>
                 <span className="caps num" style={{ marginLeft: "auto", fontSize: r(32) }}>{row.score}</span>
@@ -419,7 +447,7 @@ function Reveal({ host, q, answers, board, indexOf, onChanged }: {
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: r(48) }}>
                 {a && kind ? (
                   <button
-                    onClick={() => flip(a)} disabled={flipping === a.answer_id}
+                    onClick={() => flip(a, row.name)} disabled={flipping === a.answer_id}
                     aria-label={`${row.name}s svar är ${kind === "right" ? "rätt" : kind === "pending" ? "inte rättat än" : kind === "check" ? "markerat för kontroll, räknas som fel" : "fel"}. Tryck för att ändra.`}
                     style={{ background: "none", border: 0, padding: 0 }}
                   >
