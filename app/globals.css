@@ -105,3 +105,19 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Quiet "end quiz" link on the big screen: there when needed, not inviting. */
+.end-quiz {
+  background: none;
+  border: 0;
+  padding: 0.25em 0;
+  color: var(--ink);
+  opacity: 0.45;
+  font-family: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.end-quiz:hover, .end-quiz:focus-visible { opacity: 1; }

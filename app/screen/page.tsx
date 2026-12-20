@@ -188,6 +188,12 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
     primary = { label: "Spela igen", onClick: () => { onNewGame().catch((e) => setError((e as Error).message)); }, disabled: busy };
   }
 
+  const canEnd = !!game && game.status !== "finished";
+  const endQuiz = () => {
+    if (!window.confirm("Är du säker på att du vill avsluta quizet?\n\nDet går inte att ångra. Slutställningen visas med poängen hittills.")) return;
+    act("host_finish");
+  };
+
   // Space or Enter moves on.
   const primaryRef = useRef(primary);
   primaryRef.current = primary;
@@ -207,6 +213,12 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
     <main className="screen">
       <OfflineBar show={offline} />
       {view}
+      {canEnd && (
+        <button className="end-quiz" onClick={endQuiz} disabled={busy}
+          style={{ position: "absolute", left: r(24), bottom: r(16), fontSize: r(16) }}>
+          Avsluta quiz
+        </button>
+      )}
       {(primary || error || addTime) && (
         <div style={{ position: "absolute", right: r(64), bottom: addTime ? r(118) : r(40), display: "flex", alignItems: "center", gap: r(20) }}>
           {error && <p className="field-error" style={{ fontSize: r(22) }}>{error}</p>}

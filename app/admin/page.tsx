@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { rpc, rpcOne, type Question } from "@/lib/supabase";
+import { rpc, rpcOne, type Game, type Question } from "@/lib/supabase";
 
 const ADMIN = "julquiz-admin";
 const TIMES = [20, 30, 45];
@@ -76,6 +76,21 @@ function Editor({ password, onLogout }: { password: string; onLogout: () => void
 
   useEffect(() => { load(); }, [load]);
 
+  // A quiz that is still open (lobby or mid-game) can be ended from here too.
+  const [active, setActive] = useState<Game | null>(null);
+  const loadActive = useCallback(async () => {
+    try { setActive(await rpcOne<Game>("get_active_game")); } catch { /* not important here */ }
+  }, []);
+  useEffect(() => { loadActive(); }, [loadActive]);
+
+  async function endQuiz() {
+    if (!window.confirm("Är du säker på att du vill avsluta quizet som pågår?\n\nDet går inte att ångra. Spelarna ser slutställningen med poängen hittills.")) return;
+    try {
+      await rpc("admin_finish_games", { p_password: password });
+      await loadActive();
+    } catch (err) { setError((err as Error).message); }
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!draft) return;
@@ -130,6 +145,15 @@ function Editor({ password, onLogout }: { password: string; onLogout: () => void
           <button className="btn" onClick={() => { setDraft({ ...empty }); setSaved(false); setError(null); }}>Ny fråga</button>
         </div>
       </div>
+
+      {active?.id && (
+        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", marginTop: 20, padding: "12px 16px", border: "3px solid var(--ink)" }}>
+          <p style={{ fontSize: 20, margin: 0 }}>
+            Ett quiz pågår just nu ({active.status === "lobby" ? "i lobbyn" : `fråga ${active.current_index + 1} av ${active.question_count}`}).
+          </p>
+          <button className="btn btn-secondary" onClick={endQuiz} style={{ marginLeft: "auto" }}>Avsluta quiz</button>
+        </div>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 440px), 1fr))", gap: 40, marginTop: 28, alignItems: "start" }}>
         <ol>
