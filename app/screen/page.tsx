@@ -157,6 +157,7 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
 
   let view: React.ReactNode = null;
   let primary: { label: string; onClick: () => void; disabled: boolean } | null = null;
+  let addTime: (() => void) | null = null;
 
   if (!game) {
     view = <p style={{ fontSize: r(28) }}>Hämtar quizet …</p>;
@@ -167,6 +168,13 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
     view = <QuestionView key={game.current_index} game={game} q={q} players={players} answers={answers} onTimeUp={reveal} />;
     if (!game.question_started_at) {
       primary = { label: "Starta tiden", onClick: () => act("host_start_timer"), disabled: busy };
+    } else if (secondsLeft(game.question_started_at, q.time_limit_seconds) > 0) {
+      addTime = async () => {
+        try {
+          await rpc("host_add_time", { p_game: host.gameId, p_secret: host.secret, p_seconds: 10 });
+          await load();
+        } catch (err) { setError((err as Error).message); }
+      };
     }
   } else if (game.status === "reveal" && q) {
     const last = game.current_index + 1 >= game.question_count;
@@ -199,9 +207,15 @@ function HostView({ host, onNewGame }: { host: Host; onNewGame: () => Promise<vo
     <main className="screen">
       <OfflineBar show={offline} />
       {view}
-      {(primary || error) && (
-        <div style={{ position: "absolute", right: r(64), bottom: r(40), display: "flex", alignItems: "center", gap: r(20) }}>
+      {(primary || error || addTime) && (
+        <div style={{ position: "absolute", right: r(64), bottom: addTime ? r(118) : r(40), display: "flex", alignItems: "center", gap: r(20) }}>
           {error && <p className="field-error" style={{ fontSize: r(22) }}>{error}</p>}
+          {addTime && (
+            <button className="btn btn-secondary" onClick={addTime}
+              style={{ fontSize: r(26), minHeight: r(56), padding: `${r(6)} ${r(24)}`, borderWidth: r(4), background: "var(--paper)" }}>
+              +10 sekunder
+            </button>
+          )}
           {primary && (
             <button className="btn" onClick={primary.onClick} disabled={primary.disabled}
               style={{ fontSize: r(34), minHeight: r(72), padding: `${r(10)} ${r(40)}`, borderWidth: r(4) }}>

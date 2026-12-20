@@ -155,11 +155,18 @@ function Answer({ me, game }: { me: Me; game: Game }) {
   const sentRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Re-read on every game update: the host may have added time.
+  useEffect(() => {
+    let alive = true;
+    rpcOne<CurrentQuestion>("get_current_question", { p_game: game.id })
+      .then((cq) => { if (alive && cq && cq.idx === idx) setQ(cq); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [game, idx]);
+
   useEffect(() => {
     let alive = true;
     (async () => {
-      const cq = await rpcOne<CurrentQuestion>("get_current_question", { p_game: game.id });
-      if (alive) setQ(cq);
       // After a reload: have I already answered this one?
       const mine = await rpcOne<MyAnswer>("get_my_answer", { p_player: me.playerId, p_secret: me.secret, p_idx: idx });
       if (alive && mine?.text_answer != null) { setSent(true); sentRef.current = true; setText(mine.text_answer); }
